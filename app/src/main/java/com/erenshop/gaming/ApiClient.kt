@@ -1,3 +1,4 @@
+
 package com.erenshop.gaming
 
 import android.content.Context
@@ -19,10 +20,11 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
+private const val COOKIE_PREF = "eren_secure_session"
+
 object ApiClient {
 
     private const val BASE_URL = "https://eren-shop.cc.cd"
-    private const val COOKIE_PREF = "eren_secure_session"
 
     private lateinit var appContext: Context
 
@@ -186,12 +188,12 @@ object ApiClient {
         }
 
         if (file.length() > 5L * 1024L * 1024L) {
-            throw IOException("Profile photo must be 5 MB or smaller.")
+            throw IOException(
+                "Profile photo must be 5 MB or smaller."
+            )
         }
 
-        val mediaType = when (
-            file.extension.lowercase()
-        ) {
+        val mediaType = when (file.extension.lowercase()) {
             "jpg", "jpeg" -> "image/jpeg"
             "png" -> "image/png"
             "webp" -> "image/webp"
@@ -270,21 +272,35 @@ private class PersistentCookieJar(
         cookies: List<Cookie>
     ) {
         synchronized(lock) {
+            val now = System.currentTimeMillis()
+
             val stored = prefs.getStringSet(
                 COOKIE_PREF,
                 emptySet()
             )?.toMutableSet() ?: mutableSetOf()
 
-            val hostCookies = stored
-                .mapNotNull { Cookie.parse(url, it) }
-                .filterNot { it.matches(url) }
+            val existingCookies = stored.mapNotNull {
+                Cookie.parse(url, it)
+            }
 
-            stored.clear()
-            stored.addAll(hostCookies.map { it.toString() })
-            stored.addAll(cookies.map { it.toString() })
+            val updatedCookies = existingCookies.filter { oldCookie ->
+                oldCookie.expiresAt > now &&
+                    cookies.none { newCookie ->
+                        oldCookie.name == newCookie.name &&
+                            oldCookie.domain == newCookie.domain &&
+                            oldCookie.path == newCookie.path
+                    }
+            }.toMutableList()
+
+            updatedCookies.addAll(
+                cookies.filter { it.expiresAt > now }
+            )
 
             prefs.edit()
-                .putStringSet(COOKIE_PREF, stored)
+                .putStringSet(
+                    COOKIE_PREF,
+                    updatedCookies.map { it.toString() }.toSet()
+                )
                 .apply()
         }
     }
@@ -293,29 +309,32 @@ private class PersistentCookieJar(
         url: HttpUrl
     ): List<Cookie> {
         synchronized(lock) {
+            val now = System.currentTimeMillis()
+
             val stored = prefs.getStringSet(
                 COOKIE_PREF,
                 emptySet()
             ) ?: emptySet()
 
-            val cookies = stored.mapNotNull {
-                Cookie.parse(url, it)
-            }.filter {
-                it.matches(url)
+            val validCookies = stored.mapNotNull { raw ->
+                Cookie.parse(url, raw)
+            }.filter { cookie ->
+                cookie.expiresAt > now
             }
 
-            val valid = stored.filter { raw ->
-                val cookie = Cookie.parse(url, raw)
-                cookie != null && !cookie.hasExpired()
-            }
+            val validStored = validCookies
+                .map { it.toString() }
+                .toSet()
 
-            if (valid.size != stored.size) {
+            if (validStored != stored) {
                 prefs.edit()
-                    .putStringSet(COOKIE_PREF, valid.toSet())
+                    .putStringSet(COOKIE_PREF, validStored)
                     .apply()
             }
 
-            return cookies
+            return validCookies.filter { cookie ->
+                cookie.matches(url)
+            }
         }
     }
 
