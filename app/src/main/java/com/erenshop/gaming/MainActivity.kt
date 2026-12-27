@@ -59,6 +59,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
+import coil.compose.SubcomposeAsyncImage
+import coil.compose.SubcomposeAsyncImageContent
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -805,6 +808,11 @@ private fun AuthScreen(
     var consentAccepted by remember { mutableStateOf(false) }
     var showConsentWarning by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    var showForgotPassword by remember { mutableStateOf(false) }
+    var forgotIdentity by remember { mutableStateOf("") }
+    var forgotLoading by remember { mutableStateOf(false) }
+    var forgotMessage by remember { mutableStateOf("") }
+    val authScope = rememberCoroutineScope()
     val context = LocalContext.current
 
     fun submitAuth() {
@@ -900,6 +908,18 @@ private fun AuthScreen(
                 icon = Icons.Outlined.Lock,
                 password = true
             )
+        }
+
+        if (isLogin) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = {
+                    forgotIdentity = identity.trim()
+                    forgotMessage = ""
+                    showForgotPassword = true
+                }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) {
+                    Text("Forgot Password?", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
 
         Spacer(Modifier.height(5.dp))
@@ -1062,6 +1082,49 @@ private fun AuthScreen(
         Spacer(Modifier.weight(1f, fill = true))
         ShopFooter()
         Spacer(Modifier.height(5.dp))
+    }
+
+    if (showForgotPassword) {
+        AlertDialog(
+            onDismissRequest = { if (!forgotLoading) showForgotPassword = false },
+            containerColor = Panel,
+            title = { Text("Forgot Password", color = White, fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    Text("Enter your registered username or email. The password reset approval request will be sent to your linked Telegram account.", color = Muted, fontSize = 12.sp)
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = forgotIdentity,
+                        onValueChange = { forgotIdentity = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Username or Email") },
+                        enabled = !forgotLoading,
+                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = White, unfocusedTextColor = White, focusedBorderColor = Cyan, unfocusedBorderColor = Muted, cursorColor = Cyan)
+                    )
+                    if (forgotMessage.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(forgotMessage, color = if (forgotMessage.startsWith("Unable") || forgotMessage.startsWith("Enter")) Red else Cyan, fontSize = 11.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !forgotLoading && forgotIdentity.isNotBlank(), onClick = {
+                    authScope.launch {
+                        forgotLoading = true
+                        forgotMessage = ""
+                        try {
+                            val response = ApiClient.forgotPassword(forgotIdentity.trim())
+                            forgotMessage = response.optString("message", if (response.optBoolean("success")) "Please check your linked Telegram account." else "Password reset request failed.")
+                        } catch (e: Exception) {
+                            forgotMessage = e.message ?: "Unable to send password reset request."
+                        }
+                        forgotLoading = false
+                    }
+                }) { Text(if (forgotLoading) "SENDING..." else "SEND RESET REQUEST", color = Cyan) }
+            },
+            dismissButton = { TextButton(enabled = !forgotLoading, onClick = { showForgotPassword = false }) { Text("CLOSE", color = Muted) } }
+        )
     }
 
     if (showConsentWarning) {
@@ -1525,9 +1588,117 @@ private fun gameImage(key: String): String = when {
     else -> ""
 }
 
-private fun productImage(product: JSONObject): String {
+private fun productImage(gameKey: String, product: JSONObject, allProducts: List<JSONObject>): String {
     val backendImage = product.optString("image_url", "").trim()
-    return backendImage.takeUnless { it.isBlank() || it == "null" }.orEmpty()
+    if (backendImage.isNotBlank() && backendImage != "null") return backendImage
+
+    // Keep product images aligned with the live Website catalog mappings.
+    // Never fall back to the game logo: an unmapped product stays on the neutral placeholder.
+    val name = product.optString("name", "").lowercase(Locale.ROOT)
+    fun url(value: String) = value
+    val images = when {
+        gameKey.startsWith("ml_") -> mapOf(
+            "small" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS2YBetTmF1qDfpudLnKEVYlLz55_KGT2lCapzPTJLQ-A&s=10",
+            "large" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ6QgzgrUozmQyvnZYJnFQeB8iX8mDUo-ArRBAc2vplSw&s=10",
+            "pass" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQvWCM_jejOdcjUU8L9vQIs_p8Gb_lLBfKe6zjUUdVk1w&s",
+            "elite" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSW1WoxPqT8-bl6aFjteFYrtW8CbZwJhkTR8-d1hTHT&s=10",
+            "monthly" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTJzsJxEtbePvsDhllIbq9zO-AmpWTScJ2ofOkohhlZVw&s",
+            "twilight" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcR2oQh8LxRnAPd8vvvmUPG1DUgqZgX8q1DolsNQt9rRMQ&s"
+        )
+        gameKey == "pubg_uc" -> mapOf(
+            "small" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTpKFrmW0Giq3YOCkE9pbpFDez2OHoBUT9UfgfI2IYi-w&s=10",
+            "large" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ2WCXDShgzNNHeFJd_SaGunspBvhNsnfhScwyWrxZCTA&s=10"
+        )
+        gameKey == "pubg_package" -> mapOf("package" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTpvMlJaImuPFhy9RcZowSXZTCB3E5_TZJTcy-oRiVJZA&s=10")
+        gameKey == "blood_strike" -> mapOf(
+            "levelUp" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT49RHAF4_rX1frIXD2Rn6N35ItCIiR1Ju1oLYdmSqNiA&s=10",
+            "strikePremium" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTY-PwThAIJYMgCBJPE8t5-IuUXISp5nj4B4wGW1QOsyA&s=10",
+            "strikeElite" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTiMg3hZLoChCulh9k-QeyxAmmYQL0ZBjrPLvU87pJudg&s",
+            "luckyBag" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcR1JFGJOQspURdHRB-On068xy3s7AC6cPZxB1mwA70kVA&s=10",
+            "ultraChest" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT8xB0IATqaiuXTg-eCBslyUxPIcEPjWg0icIzZZTRR&s=10",
+            "small" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ-wKWXnq9jXMvoE-n3d8K7F0QeR1OKyEFU2Vd2FqSmEw&s=10",
+            "large" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRFJVCM9gUkWjkf703KC7mB6SjgtDcTyildVvLMstQt3g&s=10"
+        )
+        gameKey == "arena_breakout" -> mapOf(
+            "beginner" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSCpKGIyDA_48eLX3aG1x963hSzai9YIbDeNnmVWL-SJg&s=10",
+            "bulletProof" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQy0U2ZwryeLJndsMjJ80e17iJ5AE61DEGrySxSf2bVFQ&s=10",
+            "composite" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSsVdieL_Cufg4BwTLJQU6MLYa0s-R2b95ULuG18VFfmw&s=10",
+            "premiumPass" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSlWJHnxwg5GCLTSctwivm3-lQCbHuF7_0cONvmT-MeFg&s=10",
+            "advancePass" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSvsdGbVaRj2wEJnT9CAqrGjgZU3WfciUFkvRmNDrCzww&s=10",
+            "quarterlyPass" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ5AwTqJ6SUgW0gflHIn3878AFL0Jsyw6rsU2_jRsCggw&s=10",
+            "small" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTMw8C0UthH2z1LPhmb1k_Vlk1M6yXAg8AIpGGFeCpdrw&s",
+            "large" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRWMDp4zN6xqZ3F9Ll9P44oh4VLwOPpP0WGBzd4Y_UXtA&s"
+        )
+        gameKey == "delta_force" -> mapOf(
+            "small" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSKQz0EvXh54AHNVqyf0XFZSbFgIgSE4qCRhXAQfhVKYA&s",
+            "large" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSnOQp_EHUZptwkGgbtkX-OoD7GbbAMh8z61FXvvFURLg&s"
+        )
+        gameKey == "heartopia" -> mapOf(
+            "small" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQiv6TprzZ1MG2vgKjFUgOl5vuYrZuIoHTY08onuabF-Q&s=10",
+            "large" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRuA-JInAB4BqawG3UoT0yO7ywpXFkKMAKEJyhVzZCTDw&s"
+        )
+        gameKey == "clash_of_clans" -> mapOf(
+            "goldpass" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQw7wsi6bfAY5TwaOdNA6FMj3Xtu13dwKHgyhB2zoBmvw&s",
+            "heroskin" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTDV4N1LA-h0G-GIHH5P3vvB4D-evl7V8RtWotSCPDtJg&s=10"
+        )
+        gameKey == "racing_master" -> mapOf(
+            "weekly" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQIOywYsHYW2IlCjzhECUpO_J-eXarmVV4lPHkE9PenAQ&s=10",
+            "monthly" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRo0NcdZgsTq4LzAgJtwetjcz5IE1Nzd1BSHcJIp-h7CsMWxWvd2quN9ns&s",
+            "small" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQxwPioahu_8fJKiEMDK9y7Ln3igFZvggR2dJ5y1WLEnA&s=10",
+            "large" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQb71gafIU0alSNvk6UNBkHzrkraEfMqN0QKfseVQx7-w&s=10"
+        )
+        gameKey.startsWith("telegram") -> mapOf(
+            "star" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSOefaD9hsBZCT9hRNw4KPxb1jyGUTWNqgRqEWKMlHQOg&s=10",
+            "premium" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTn9NKk_Q_IUVnS9p9WWlb0Abk53xftrUKvDzTD5isPZw&s=10"
+        )
+        gameKey == "capcut" -> mapOf("default" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTPz-3U1WTd9AnWqrJuevMjpyZfqxdwkB72dkj_GO5-yw&s=10")
+        gameKey == "gemini" -> mapOf("default" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSFTpMhPo8ZWOpHwhQ1jDIwSz5VHGl-QgUlqdCbCJL5og&s")
+        gameKey == "binance_giftcard" -> mapOf("default" to "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT2PlJx9-Sw4mnlWfWl4cbol3A9PLnWXn8k6FGiuTIO0w&s=10")
+        else -> emptyMap()
+    }
+
+    if (images.isEmpty()) return ""
+    images["default"]?.let { return it }
+    if (gameKey == "blood_strike") {
+        when {
+            "level up" in name -> return images.getValue("levelUp")
+            "strike pass" in name && "premium" in name -> return images.getValue("strikePremium")
+            "strike pass" in name && "elite" in name -> return images.getValue("strikeElite")
+            ("lucky bug" in name || "lucky bag" in name || "bug week" in name) -> return images.getValue("luckyBag")
+            "lucky chest" in name || "ultra skin" in name -> return images.getValue("ultraChest")
+        }
+    }
+    if (gameKey == "arena_breakout") {
+        when {
+            "beginner" in name && "select" in name -> return images.getValue("beginner")
+            "bullet proof" in name && "case" in name -> return images.getValue("bulletProof")
+            "composite" in name && "case" in name -> return images.getValue("composite")
+            "premium" in name && "battle pass" in name -> return images.getValue("premiumPass")
+            "advance" in name && "battle pass" in name -> return images.getValue("advancePass")
+            "quarterly" in name && "battle pass" in name -> return images.getValue("quarterlyPass")
+        }
+    }
+    if (gameKey == "racing_master") {
+        if ("weekly" in name) return images.getValue("weekly")
+        if ("monthly" in name) return images.getValue("monthly")
+    }
+    if (gameKey.startsWith("ml_")) {
+        when {
+            "elite bundle" in name -> return images.getValue("elite")
+            "monthly bundle" in name || "month bundle" in name -> return images.getValue("monthly")
+            "twilight" in name -> return images.getValue("twilight")
+            "weekly" in name || "week pass" in name || Regex("\\bwp\\b").containsMatchIn(name) -> return images.getValue("pass")
+        }
+    }
+    if (gameKey == "clash_of_clans") return if ("skin" in name) images.getValue("heroskin") else images.getValue("goldpass")
+    if (gameKey.startsWith("telegram")) return if ("star" in name) images.getValue("star") else images.getValue("premium")
+    if (gameKey == "pubg_package") return images.getValue("package")
+
+    val amounts = allProducts.mapNotNull { p -> Regex("[\\d,]+").find(p.optString("name"))?.value?.replace(",", "")?.toDoubleOrNull() }.sorted()
+    val ownAmount = Regex("[\\d,]+").find(name)?.value?.replace(",", "")?.toDoubleOrNull() ?: 0.0
+    val median = amounts.getOrNull((amounts.size - 1) / 2) ?: 0.0
+    return if (ownAmount > 0 && median > 0 && ownAmount > median) images["large"] ?: images["small"].orEmpty()
+    else images["small"] ?: images["large"].orEmpty()
 }
 
 private fun regionLabel(key: String): String = when (key) {
@@ -1735,11 +1906,15 @@ private fun CatalogScreen(initialGameKey: String?, onInitialGameHandled: () -> U
                 LazyVerticalGrid(columns = GridCells.Fixed(2), modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     gridItems(products, key = { it.optString("code") }) { product ->
                         val stock = product.opt("stock")
-                        val image = productImage(product)
+                        val image = productImage(selectedGame?.optString("key").orEmpty(), product, products)
                         Surface(onClick = { selectedProduct = product }, color = Panel, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                             Column {
-                                if (image.isNotBlank() && image != "null") AsyncImage(model = image, contentDescription = product.optString("name"), modifier = Modifier.fillMaxWidth().height(94.dp), contentScale = ContentScale.Crop)
-                                else Box(Modifier.fillMaxWidth().height(94.dp).background(Color(0xFF1B2A40)), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.CardGiftcard, contentDescription = null, tint = Cyan, modifier = Modifier.size(30.dp)) }
+                                if (image.isNotBlank() && image != "null") {
+                                    SubcomposeAsyncImage(model = image, contentDescription = product.optString("name"), modifier = Modifier.fillMaxWidth().height(94.dp), contentScale = ContentScale.Crop) {
+                                        if (painter.state is AsyncImagePainter.State.Success) SubcomposeAsyncImageContent()
+                                        else Box(Modifier.fillMaxSize().background(Color(0xFF1B2A40)), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.CardGiftcard, contentDescription = null, tint = Cyan, modifier = Modifier.size(30.dp)) }
+                                    }
+                                } else Box(Modifier.fillMaxWidth().height(94.dp).background(Color(0xFF1B2A40)), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.CardGiftcard, contentDescription = null, tint = Cyan, modifier = Modifier.size(30.dp)) }
                                 Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Text(product.optString("name", "Product"), color = White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                     IconButton(onClick = { selectedGame?.let { toggleFavorite(it, product) } }, modifier = Modifier.size(30.dp)) {
@@ -1747,7 +1922,9 @@ private fun CatalogScreen(initialGameKey: String?, onInitialGameHandled: () -> U
                                     }
                                 }
                                 Text("${product.optString("price", "0")} Ks", color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
-                                Text("USD price unavailable", color = Muted, fontSize = 9.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 1.dp))
+                                val usdPrice = product.opt("price_usd")
+                                val usdValue = if (usdPrice == null || usdPrice == JSONObject.NULL) null else usdPrice.toString().toDoubleOrNull()
+                                if (usdValue != null) Text(String.format(Locale.US, "\$%.2f USD", usdValue), color = Muted, fontSize = 9.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 1.dp))
                                 if (stock != null && stock != JSONObject.NULL && stock.toString() != "null") Text(if (stock.toString() == "0") "Out of stock" else "Stock: $stock", color = if (stock.toString() == "0") Red else Muted, fontSize = 9.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
                                 val purchaseLabel = when (selectedCategory) {
                                     "DIGITAL" -> "BUY NOW"
@@ -1800,7 +1977,9 @@ private fun CatalogOrderDialog(
         text = {
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                 Text("${product.optString("price", "0")} Ks", color = Cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text("USD price unavailable until the backend provides a USD price or exchange rate.", color = Muted, fontSize = 10.sp)
+                val detailUsdRaw = product.opt("price_usd")
+                val detailUsd = if (detailUsdRaw == null || detailUsdRaw == JSONObject.NULL) null else detailUsdRaw.toString().toDoubleOrNull()
+                if (detailUsd != null) Text(String.format(Locale.US, "\$%.2f USD", detailUsd), color = Muted, fontSize = 10.sp)
                 Spacer(Modifier.height(10.dp))
                 if (kind == "unit") {
                     OutlinedTextField(value = quantity, onValueChange = { quantity = it.filter(Char::isDigit) }, label = { Text("Quantity") }, singleLine = true)
@@ -2506,10 +2685,22 @@ private fun SettingsScreen(onBack: () -> Unit) {
         } catch (e: Exception) { error = e.message ?: "Unable to load settings." }
         loading = false
     }
+    val phoneSoonTransition = rememberInfiniteTransition(label = "phone-coming-soon-pulse")
+    val phoneSoonAlpha by phoneSoonTransition.animateFloat(initialValue = 0.25f, targetValue = 1f, animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse), label = "phone-coming-soon-alpha")
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, contentDescription = "Back", tint = Cyan) }
             Text("SETTINGS", color = Cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        }
+        Surface(color = Panel, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 15.dp)) {
+            Row(Modifier.padding(horizontal = 13.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.PhoneAndroid, contentDescription = null, tint = Cyan)
+                Spacer(Modifier.width(10.dp))
+                Text("Connect Phone Number", color = White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Box(Modifier.size(7.dp).background(Red.copy(alpha = phoneSoonAlpha), CircleShape))
+                Spacer(Modifier.width(5.dp))
+                Text("COMING SOON", color = Red, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            }
         }
         Text("LANGUAGE", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))

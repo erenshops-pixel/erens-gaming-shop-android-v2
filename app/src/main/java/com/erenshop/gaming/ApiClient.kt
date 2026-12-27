@@ -136,6 +136,10 @@ object ApiClient {
     suspend fun login(identity: String, password: String): JSONObject =
         post("/auth/login", JSONObject().put("identity", identity).put("password", password))
 
+    // Website backend sends the password-reset approval request to the account's linked Telegram.
+    suspend fun forgotPassword(identity: String): JSONObject =
+        post("/auth/forgot-password", JSONObject().put("identity", identity))
+
     suspend fun register(
         username: String,
         email: String,
