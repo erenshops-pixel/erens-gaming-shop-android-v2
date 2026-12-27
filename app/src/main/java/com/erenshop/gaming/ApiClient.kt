@@ -55,6 +55,8 @@ object ApiClient {
             val location = response.header("Location").orEmpty()
             val cleanBody = raw.replace(Regex("\\s+"), " ").trim().take(180)
             val message = when {
+                response.code == 405 ->
+                    "The Support Chat request was rejected by the website server (HTTP 405). Please try again later or contact Admin."
                 response.code in 300..399 ->
                     "Server redirected the API request (HTTP ${response.code})" +
                         if (location.isNotBlank()) " to $location." else "."
@@ -200,8 +202,21 @@ object ApiClient {
 
     suspend fun getFaq(): JSONObject = get("/api/support/faq")
 
-    suspend fun sendSupportMessage(message: String, history: JSONArray = JSONArray()): JSONObject =
-        post("/api/support/chat", JSONObject().put("message", message).put("history", history))
+    suspend fun sendSupportMessage(message: String, history: JSONArray = JSONArray()): JSONObject {
+        val body = JSONObject()
+            .put("message", message)
+            .put("history", history)
+            .toString()
+            .toRequestBody("application/json; charset=utf-8".toMediaType())
+        val request = Request.Builder()
+            .url("$BASE_URL/api/support/chat")
+            .header("Accept", "application/json")
+            .header("Origin", BASE_URL)
+            .header("Referer", "$BASE_URL/")
+            .post(body)
+            .build()
+        return execute(request)
+    }
 
     // Account preferences and in-app notifications are backed by the website API.
     suspend fun getPreferences(): JSONObject = get("/api/preferences")
