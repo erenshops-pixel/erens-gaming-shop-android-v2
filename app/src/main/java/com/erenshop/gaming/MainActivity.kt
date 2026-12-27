@@ -44,9 +44,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
@@ -135,7 +138,7 @@ private val japaneseUi = mapOf(
     "VIEW ALL" to "すべて表示", "WALLET DEPOSIT" to "ウォレット入金", "What's New" to "更新内容",
     "This section is being prepared." to "このセクションは準備中です。", "This action is permanent. Your account will be deleted." to "この操作は取り消せません。アカウントが削除されます。",
     "Type DELETE to confirm" to "確認するには DELETE と入力してください", "Public ID: \$publicId" to "公開ID: \$publicId",
-    "Your gaming top-up destination." to "チャージ先のゲームアカウントです。", "Power By 熱•| єяєη ιѕη'т 4υ" to "Power By 熱•| єяєη ιѕη'т 4υ"
+    "Your gaming top-up destination." to "チャージ先のゲームアカウントです。", "OR CONTINUE WITH" to "または次の方法で続行", "Continue with Google" to "Googleで続行", "TEMPORARY UNAVAILABLE" to "一時的に利用できません", "Continue with Passkey" to "パスキーで続行", "COMING SOON" to "近日公開", "Power By 熱•| єяєη ιѕη'т 4υ" to "Power By 熱•| єяєη ιѕη'т 4υ"
 )
 
 @Composable
@@ -780,10 +783,10 @@ private fun AuthScreen(
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
-    var privacyAccepted by remember { mutableStateOf(false) }
-    var termsAccepted by remember { mutableStateOf(false) }
+    var consentAccepted by remember { mutableStateOf(false) }
     var showConsentWarning by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    val context = LocalContext.current
 
     fun submitAuth() {
         error = ""
@@ -886,8 +889,8 @@ private fun AuthScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Checkbox(
-                checked = privacyAccepted,
-                onCheckedChange = { privacyAccepted = it },
+                checked = consentAccepted,
+                onCheckedChange = { consentAccepted = it },
                 modifier = Modifier.size(34.dp),
                 colors = CheckboxDefaults.colors(
                     checkedColor = Cyan,
@@ -895,23 +898,26 @@ private fun AuthScreen(
                     checkmarkColor = Background
                 )
             )
-            Text("I agree to the Privacy Policy", color = Muted, fontSize = 11.sp)
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Checkbox(
-                checked = termsAccepted,
-                onCheckedChange = { termsAccepted = it },
-                modifier = Modifier.size(34.dp),
-                colors = CheckboxDefaults.colors(
-                    checkedColor = Cyan,
-                    uncheckedColor = Muted,
-                    checkmarkColor = Background
-                )
+            androidx.compose.foundation.text.ClickableText(
+                text = androidx.compose.ui.text.buildAnnotatedString {
+                    append("I agree to the ")
+                    pushStringAnnotation(tag = "privacy", annotation = "privacy")
+                    withStyle(androidx.compose.ui.text.SpanStyle(color = Cyan, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)) { append("Privacy Policy") }
+                    pop()
+                    append(" & ")
+                    pushStringAnnotation(tag = "terms", annotation = "terms")
+                    withStyle(androidx.compose.ui.text.SpanStyle(color = Cyan, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)) { append("Terms") }
+                    pop()
+                },
+                modifier = Modifier.weight(1f),
+                style = androidx.compose.ui.text.TextStyle(color = Muted, fontSize = 11.sp),
+                onClick = { offset ->
+                    // The website currently exposes legal text in its own modal rather than standalone routes.
+                    // Open the real website in the external browser; users can open the relevant legal item there.
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://eren-shop.cc.cd/"))
+                    try { context.startActivity(intent) } catch (_: Exception) { }
+                }
             )
-            Text("I agree to the Terms & Conditions", color = Muted, fontSize = 11.sp)
         }
 
         if (error.isNotBlank()) {
@@ -922,7 +928,7 @@ private fun AuthScreen(
         Button(
             onClick = {
                 error = ""
-                if (!privacyAccepted || !termsAccepted) {
+                if (!consentAccepted) {
                     showConsentWarning = true
                 } else {
                     submitAuth()
@@ -943,8 +949,7 @@ private fun AuthScreen(
             onClick = {
                 isLogin = !isLogin
                 error = ""
-                privacyAccepted = false
-                termsAccepted = false
+                consentAccepted = false
                 showConsentWarning = false
             },
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp)
@@ -954,6 +959,80 @@ private fun AuthScreen(
                 color = Cyan,
                 fontSize = 11.sp
             )
+        }
+
+        Spacer(Modifier.height(8.dp))
+        Text("OR CONTINUE WITH", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+
+        val unavailablePulse = rememberInfiniteTransition(label = "google-unavailable-pulse")
+        val unavailableAlpha by unavailablePulse.animateFloat(
+            initialValue = 0.25f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "google-unavailable-alpha"
+        )
+
+        OutlinedButton(
+            onClick = {},
+            enabled = false,
+            modifier = Modifier.fillMaxWidth().height(44.dp),
+            shape = RoundedCornerShape(9.dp),
+            border = BorderStroke(1.dp, Muted.copy(alpha = 0.45f)),
+            colors = ButtonDefaults.outlinedButtonColors(
+                contentColor = White,
+                disabledContentColor = White
+            ),
+            contentPadding = PaddingValues(horizontal = 12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                MaterialText(
+                    text = "G",
+                    fontSize = 23.sp,
+                    fontWeight = FontWeight.Bold,
+                    style = androidx.compose.ui.text.TextStyle(
+                        brush = Brush.linearGradient(
+                            listOf(
+                                Color(0xFF4285F4), Color(0xFF34A853),
+                                Color(0xFFFBBC05), Color(0xFFEA4335), Color(0xFF4285F4)
+                            )
+                        )
+                    )
+                )
+                Spacer(Modifier.width(10.dp))
+                Text("Continue with Google", color = White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.width(10.dp))
+                Box(Modifier.size(7.dp).background(Red.copy(alpha = unavailableAlpha), CircleShape))
+                Spacer(Modifier.width(5.dp))
+                Text("TEMPORARY UNAVAILABLE", color = Red, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        Spacer(Modifier.height(7.dp))
+        OutlinedButton(
+            onClick = {},
+            enabled = false,
+            modifier = Modifier.fillMaxWidth().height(44.dp),
+            shape = RoundedCornerShape(9.dp),
+            border = BorderStroke(1.dp, Cyan.copy(alpha = 0.45f)),
+            colors = ButtonDefaults.outlinedButtonColors(
+                contentColor = White,
+                disabledContentColor = White
+            ),
+            contentPadding = PaddingValues(horizontal = 12.dp)
+        ) {
+            Icon(Icons.Outlined.Fingerprint, contentDescription = "Fingerprint or Face ID", tint = Cyan, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(10.dp))
+            Text("Continue with Passkey", color = White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.width(8.dp))
+            Text("COMING SOON", color = Muted, fontSize = 8.sp, fontWeight = FontWeight.Bold)
         }
 
         Spacer(Modifier.weight(1f, fill = true))
@@ -967,19 +1046,13 @@ private fun AuthScreen(
             title = { Text("Confirmation Required", color = White) },
             text = {
                 Text(
-                    "You have not accepted the Privacy Policy and Terms & Conditions. Do you want to continue anyway?",
+                    "Please accept the Privacy Policy & Terms before continuing.",
                     color = Muted
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    showConsentWarning = false
-                    submitAuth()
-                }) { Text("Confirm", color = Cyan) }
-            },
-            dismissButton = {
                 TextButton(onClick = { showConsentWarning = false }) {
-                    Text("Cancel", color = Muted)
+                    Text("OK", color = Cyan)
                 }
             },
             containerColor = Panel
@@ -1030,6 +1103,7 @@ private fun AuthInput(
                 onValueChange = onValueChange,
                 modifier = Modifier.weight(1f),
                 singleLine = true,
+                cursorBrush = SolidColor(Cyan),
                 textStyle = androidx.compose.ui.text.TextStyle(
                     color = White,
                     fontSize = 14.sp
@@ -1148,33 +1222,49 @@ private fun HomeCheckIdCard() {
     val context = LocalContext.current
     val regionPrefs = remember(context) { context.getSharedPreferences("eren_catalog_preferences", Context.MODE_PRIVATE) }
     var lastSelectedRegion by remember { mutableStateOf(regionPrefs.getString("last_region_key", "").orEmpty()) }
-    var games by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var groups by remember { mutableStateOf<List<CatalogGameGroup>>(emptyList()) }
+    var selectedGroup by remember { mutableStateOf<CatalogGameGroup?>(null) }
     var selected by remember { mutableStateOf<JSONObject?>(null) }
     var playerId by remember { mutableStateOf("") }
     var serverId by remember { mutableStateOf("") }
-    var expanded by remember { mutableStateOf(false) }
+    var gameExpanded by remember { mutableStateOf(false) }
+    var regionExpanded by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var checking by remember { mutableStateOf(false) }
     var resultText by remember { mutableStateOf("") }
     var resultOk by remember { mutableStateOf<Boolean?>(null) }
     var error by remember { mutableStateOf("") }
+
     LaunchedEffect(Unit) {
         loading = true
         try {
             val response = ApiClient.catalogGames()
-            if (!response.optBoolean("success")) throw Exception(response.optString("message", "Could not load supported games."))
+            if (!response.optBoolean("success")) {
+                throw Exception(response.optString("message", "Could not load supported games."))
+            }
             val array = response.optJSONArray("games") ?: JSONArray()
-            games = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+            val availableGames = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
                 .filterNot { game ->
                     val key = game.optString("key").lowercase()
-                    key.startsWith("telegram") || key == "capcut" || key == "gemini" || key.contains("giftcard") || key == "clash_of_clans"
+                    key.startsWith("telegram") || key == "capcut" || key == "gemini" ||
+                        key.contains("giftcard") || key == "clash_of_clans" || key == "coc"
                 }
-            selected = games.firstOrNull()
-        } catch (e: Exception) { error = e.message ?: "Could not load games." }
+                .distinctBy { it.optString("key") }
+            groups = catalogGameGroups(availableGames)
+            selectedGroup = groups.firstOrNull()
+            selected = selectedGroup?.games?.firstOrNull {
+                it.optString("key") == lastSelectedRegion
+            } ?: selectedGroup?.games?.firstOrNull()
+        } catch (e: Exception) {
+            error = e.message ?: "Could not load games."
+        }
         loading = false
     }
+
     val key = selected?.optString("key").orEmpty()
     val requiresServer = key.startsWith("ml_") || key.startsWith("mcgg_")
+    val regionName = selected?.let { regionLabel(it.optString("key")) }.orEmpty()
+
     Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.ManageSearch, contentDescription = null, tint = Cyan)
@@ -1182,56 +1272,161 @@ private fun HomeCheckIdCard() {
             Text("CHECK GAME ID", color = Cyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(10.dp))
+
         Box {
-            OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth(), enabled = !loading) {
-                Text(selected?.optString("name") ?: if (loading) "Loading games…" else "Select Game", color = White, modifier = Modifier.weight(1f))
+            OutlinedButton(
+                onClick = { gameExpanded = true },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !loading && groups.isNotEmpty()
+            ) {
+                Text(
+                    selectedGroup?.name ?: if (loading) "Loading games…" else "Select Game",
+                    color = White,
+                    modifier = Modifier.weight(1f)
+                )
                 Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = Cyan)
             }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.heightIn(max = 320.dp).background(Panel)) {
-                games.forEach { game ->
-                    DropdownMenuItem(text = { Text(game.optString("name"), color = White) }, onClick = {
-                        selected = game; expanded = false; resultText = ""; resultOk = null; error = ""; playerId = ""; serverId = ""
-                    })
+            DropdownMenu(
+                expanded = gameExpanded,
+                onDismissRequest = { gameExpanded = false },
+                modifier = Modifier.heightIn(max = 320.dp).background(Panel)
+            ) {
+                groups.forEach { group ->
+                    DropdownMenuItem(
+                        text = { Text(group.name, color = White) },
+                        onClick = {
+                            selectedGroup = group
+                            selected = group.games.firstOrNull {
+                                it.optString("key") == lastSelectedRegion
+                            } ?: group.games.firstOrNull()
+                            gameExpanded = false
+                            regionExpanded = false
+                            resultText = ""
+                            resultOk = null
+                            error = ""
+                            playerId = ""
+                            serverId = ""
+                        }
+                    )
                 }
             }
         }
+
+        if ((selectedGroup?.games?.size ?: 0) > 1) {
+            Spacer(Modifier.height(7.dp))
+            Box {
+                OutlinedButton(
+                    onClick = { regionExpanded = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Region: $regionName", color = White, modifier = Modifier.weight(1f))
+                    Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = Cyan)
+                }
+                DropdownMenu(
+                    expanded = regionExpanded,
+                    onDismissRequest = { regionExpanded = false },
+                    modifier = Modifier.heightIn(max = 280.dp).background(Panel)
+                ) {
+                    selectedGroup?.games.orEmpty().forEach { region ->
+                        val regionKey = region.optString("key")
+                        DropdownMenuItem(
+                            text = { Text(regionLabel(regionKey), color = White) },
+                            onClick = {
+                                selected = region
+                                lastSelectedRegion = regionKey
+                                regionPrefs.edit().putString("last_region_key", regionKey).apply()
+                                regionExpanded = false
+                                resultText = ""
+                                resultOk = null
+                                error = ""
+                                playerId = ""
+                                serverId = ""
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(value = playerId, onValueChange = { playerId = it; resultText = ""; resultOk = null }, label = { Text("Player ID / User ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(
+            value = playerId,
+            onValueChange = { playerId = it; resultText = ""; resultOk = null },
+            label = { Text("Player ID / User ID") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
         if (requiresServer) {
             Spacer(Modifier.height(7.dp))
-            OutlinedTextField(value = serverId, onValueChange = { serverId = it; resultText = ""; resultOk = null }, label = { Text("Server / Zone ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                value = serverId,
+                onValueChange = { serverId = it; resultText = ""; resultOk = null },
+                label = { Text("Server / Zone ID") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
         Spacer(Modifier.height(10.dp))
         Button(
             onClick = {
                 val game = selected ?: return@Button
                 scope.launch {
-                    checking = true; error = ""; resultText = ""; resultOk = null
+                    checking = true
+                    error = ""
+                    resultText = ""
+                    resultOk = null
                     try {
-                        val response = ApiClient.checkPlayerId(game.optString("name"), game.optString("key"), playerId.trim(), serverId.trim())
+                        val response = ApiClient.checkPlayerId(
+                            game.optString("name"),
+                            game.optString("key"),
+                            playerId.trim(),
+                            serverId.trim()
+                        )
                         when (response.optString("status")) {
-                            "unsupported" -> { resultText = response.optString("message", "This game does not support provider ID verification."); resultOk = null }
-                            "valid" -> { resultText = "Verified: ${response.optString("player_name", playerId.trim())}" + response.optString("region").takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty(); resultOk = true }
-                            "invalid" -> { resultText = response.optString("message", "The Player ID is invalid."); resultOk = false }
+                            "unsupported" -> {
+                                resultText = response.optString("message", "This game does not support provider ID verification.")
+                                resultOk = null
+                            }
+                            "valid" -> {
+                                resultText = "Verified: ${response.optString("player_name", playerId.trim())}" +
+                                    response.optString("region").takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+                                resultOk = true
+                            }
+                            "invalid" -> {
+                                resultText = response.optString("message", "The Player ID is invalid.")
+                                resultOk = false
+                            }
                             else -> {
-                                if (response.optBoolean("verified")) { resultText = "Player ID verified."; resultOk = true }
-                                else { error = response.optString("message", "Verification is temporarily unavailable.") }
+                                if (response.optBoolean("verified")) {
+                                    resultText = "Player ID verified."
+                                    resultOk = true
+                                } else {
+                                    error = response.optString("message", "Verification is temporarily unavailable.")
+                                }
                             }
                         }
-                    } catch (e: Exception) { error = e.message ?: "ID check failed." }
+                    } catch (e: Exception) {
+                        error = e.message ?: "ID check failed."
+                    }
                     checking = false
                 }
             },
-            enabled = !checking && !loading && selected != null && playerId.isNotBlank() && (!requiresServer || serverId.isNotBlank()),
+            enabled = !checking && !loading && selected != null &&
+                playerId.isNotBlank() && (!requiresServer || serverId.isNotBlank()),
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF123A50), contentColor = Cyan)
         ) {
-            if (checking) CircularProgressIndicator(Modifier.size(16.dp), color = Cyan, strokeWidth = 2.dp) else Icon(Icons.Outlined.VerifiedUser, contentDescription = null)
+            if (checking) CircularProgressIndicator(Modifier.size(16.dp), color = Cyan, strokeWidth = 2.dp)
+            else Icon(Icons.Outlined.VerifiedUser, contentDescription = null)
             Spacer(Modifier.width(7.dp))
             Text(if (checking) "CHECKING…" else "CHECK ID")
         }
-        if (resultText.isNotBlank()) Text(resultText, color = if (resultOk == true) Color(0xFF45D483) else Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
-        if (error.isNotBlank()) Text(error, color = Red, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+        if (resultText.isNotBlank()) {
+            Text(resultText, color = if (resultOk == true) Color(0xFF45D483) else Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+        }
+        if (error.isNotBlank()) {
+            Text(error, color = Red, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+        }
     }
 }
 
@@ -1279,7 +1474,20 @@ private data class CatalogGameGroup(
     val imageUrl: String
 )
 
+private fun catalogGameGroups(games: List<JSONObject>): List<CatalogGameGroup> {
+    val ml = games.filter { it.optString("key").startsWith("ml_") }
+    val mcgg = games.filter { it.optString("key").startsWith("mcgg_") }
+    return buildList {
+        if (ml.isNotEmpty()) add(CatalogGameGroup("ml", "Mobile Legends", ml, gameImage("ml_global")))
+        if (mcgg.isNotEmpty()) add(CatalogGameGroup("mcgg", "Magic Chess: Go Go", mcgg, gameImage("mcgg_global")))
+        games.filterNot { it.optString("key").startsWith("ml_") || it.optString("key").startsWith("mcgg_") }
+            .forEach { game -> add(CatalogGameGroup(game.optString("key"), game.optString("name", "Game"), listOf(game), gameImage(game.optString("key")))) }
+    }
+}
+
 private fun gameImage(key: String): String = when {
+    key == "binance_giftcard" -> "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT2PlJx9-Sw4mnlWfWl4cbol3A9PLnWXn8k6FGiuTIO0w&s=10"
+    key == "pubg_giftcard" -> "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ_6aYNgDvj_42S5hss9wjfUpccXWQspL64Xqmrcmy6kg&s=10"
     key.startsWith("ml_") -> "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSw-cwvUjBxmrrGzIfxiNk-rQWB_1YLhMLs9SCsGwBXEw&s=10"
     key.startsWith("mcgg_") -> "https://gogogo.com/en-my/assets/images/games/1740389645_15ea692d7490ca264ca2.png"
     key.startsWith("pubg_") -> "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQDfk0aq97IZZcCNhI_1H5eG_WlqnIaLpoDkxe-TjNmnA&s"
@@ -1291,6 +1499,12 @@ private fun gameImage(key: String): String = when {
     key == "racing_master" -> "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTLv1imog6RLczWqqArjzjJdPUVXCjR6jidtW1a_onlJQ&s"
     key.startsWith("telegram") -> "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS4m-sUzNrO3uCp3deTvjtqrhpUznBqFf8On9JKkVqtwQ&s=10"
     else -> ""
+}
+
+private fun productImage(gameKey: String, product: JSONObject): String {
+    val backendImage = product.optString("image_url", "").trim()
+    if (backendImage.isNotBlank() && backendImage != "null") return backendImage
+    return gameImage(gameKey)
 }
 
 private fun regionLabel(key: String): String = when (key) {
@@ -1400,16 +1614,7 @@ private fun CatalogScreen(initialGameKey: String?, onInitialGameHandled: () -> U
         onInitialGameHandled()
     }
 
-    val groups = remember(games) {
-        val ml = games.filter { it.optString("key").startsWith("ml_") }
-        val mcgg = games.filter { it.optString("key").startsWith("mcgg_") }
-        buildList {
-            if (ml.isNotEmpty()) add(CatalogGameGroup("ml", "Mobile Legends", ml, gameImage("ml_global")))
-            if (mcgg.isNotEmpty()) add(CatalogGameGroup("mcgg", "Magic Chess: Go Go", mcgg, gameImage("mcgg_global")))
-            games.filterNot { it.optString("key").startsWith("ml_") || it.optString("key").startsWith("mcgg_") }
-                .forEach { game -> add(CatalogGameGroup(game.optString("key"), game.optString("name", "Game"), listOf(game), gameImage(game.optString("key")))) }
-        }
-    }
+    val groups = remember(games) { catalogGameGroups(games) }
     val visibleGroups = groups.filter { group ->
         val keys = group.games.map { it.optString("key") }
         when (selectedCategory) {
@@ -1507,7 +1712,7 @@ private fun CatalogScreen(initialGameKey: String?, onInitialGameHandled: () -> U
                 LazyVerticalGrid(columns = GridCells.Fixed(2), modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     gridItems(products, key = { it.optString("code") }) { product ->
                         val stock = product.opt("stock")
-                        val image = product.optString("image_url", "")
+                        val image = productImage(selectedGame?.optString("key").orEmpty(), product)
                         Surface(onClick = { selectedProduct = product }, color = Panel, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                             Column {
                                 if (image.isNotBlank() && image != "null") AsyncImage(model = image, contentDescription = product.optString("name"), modifier = Modifier.fillMaxWidth().height(94.dp), contentScale = ContentScale.Crop)
