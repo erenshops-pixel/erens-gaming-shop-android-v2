@@ -12,8 +12,8 @@ android {
         applicationId = "com.erenshop.gaming"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.5"
+        versionCode = 38
+        versionName = "3.8"
     }
 
     buildFeatures { compose = true }
