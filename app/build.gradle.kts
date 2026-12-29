@@ -1,3 +1,4 @@
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -12,7 +13,7 @@ android {
         applicationId = "com.erenshop.gaming"
         minSdk = 24
         targetSdk = 35
-        versionName = 39
+        versionCode = 39
         versionName = "5.0"
     }
 
