@@ -6,7 +6,7 @@
 
     <application
         android:allowBackup="true"
-        android:label="Eren's Gaming Shop"
+        android:label="Eren's Shop"
         android:icon="@drawable/eren_shop_logo"
         android:roundIcon="@drawable/eren_shop_logo"
         android:supportsRtl="true"
