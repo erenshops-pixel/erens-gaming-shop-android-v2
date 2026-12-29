@@ -3342,12 +3342,15 @@ private fun FavoritesScreen(onBack: () -> Unit) {
 
 @Composable
 private fun PaymentBrandMark(method: String) {
-    // Use compact square brand marks, matching the payment choices shown on the website.
+    // USDT uses a clean outline mark; payment processing and method identifiers stay unchanged.
+    if (method == "Binance (USDT BEP-20)" || method == "USDT (BEP-20)") {
+        UsdtOutlineMark(Modifier.size(30.dp))
+        return
+    }
     val logoUrl = when (method) {
         "KPay" -> "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRBmfnGRnPKxd55GxinQ84Jdyb5fNi2RjccKgQAL49ZCQ&s"
         "UAB Pay" -> "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ8lWlbCOgiNc-1BQlVqIkmTS2UWtclHExzFUbRB7lgyA&s=10"
         "AYA Pay" -> "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSBysxTzo4ByQ-weENWWElwPcHVyupmF9dC052TmLLyWg&s"
-        "Binance (USDT BEP-20)" -> "https://cryptologos.cc/logos/binance-coin-bnb-logo.png?v=040"
         else -> "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSEtPfjWkiiz1vQESNdWoLHduFkKSDB-vHeMzv0tQC6_A&s=10"
     }
     AsyncImage(
@@ -3356,6 +3359,27 @@ private fun PaymentBrandMark(method: String) {
         modifier = Modifier.size(30.dp).clip(RoundedCornerShape(7.dp)),
         contentScale = ContentScale.Fit
     )
+}
+
+@Composable
+private fun UsdtOutlineMark(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val stroke = size.minDimension * 0.065f
+        val markColor = Color(0xFF26A17B)
+        drawCircle(color = markColor, radius = size.minDimension * 0.43f,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke))
+        // Tether's T symbol, drawn as strokes only (no filled logo/background).
+        val cx = size.width / 2f
+        val top = size.height * 0.27f
+        val left = size.width * 0.23f
+        val right = size.width * 0.77f
+        drawLine(markColor, androidx.compose.ui.geometry.Offset(left, top),
+            androidx.compose.ui.geometry.Offset(right, top), strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        drawLine(markColor, androidx.compose.ui.geometry.Offset(cx, top),
+            androidx.compose.ui.geometry.Offset(cx, size.height * 0.72f), strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        drawLine(markColor, androidx.compose.ui.geometry.Offset(size.width * 0.34f, size.height * 0.43f),
+            androidx.compose.ui.geometry.Offset(size.width * 0.66f, size.height * 0.43f), strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+    }
 }
 
 @Composable
