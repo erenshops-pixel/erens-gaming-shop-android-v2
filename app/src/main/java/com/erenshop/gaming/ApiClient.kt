@@ -59,6 +59,17 @@ object ApiClient {
             .build()
     }
 
+    // Longer deadline for profile-photo uploads on slower mobile networks.
+    // The normal cookie jar is shared to preserve the signed-in session.
+    private val photoUploadClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(90, TimeUnit.SECONDS)
+            .readTimeout(90, TimeUnit.SECONDS)
+            .callTimeout(120, TimeUnit.SECONDS)
+            .build()
+    }
+
     fun initialize(context: Context) { appContext = context.applicationContext }
 
     private fun ensureInitialized() {
@@ -168,6 +179,8 @@ object ApiClient {
         val request = Request.Builder()
             .url(BASE_URL + path)
             .header("Accept", "application/json")
+            .header("Origin", BASE_URL)
+            .header("Referer", "$BASE_URL/")
             .post(body).build()
         return execute(request)
     }
@@ -293,6 +306,7 @@ object ApiClient {
         ensureInitialized()
         if (!hasValidatedInternet()) return@withContext offlineFailure()
         if (!file.exists() || !file.isFile) throw IOException("Selected image is unavailable.")
+        if (file.length() <= 0L) throw IOException("The selected image is empty. Please choose another photo.")
         if (file.length() > 5L * 1024L * 1024L) throw IOException("Image size must not exceed 5 MB.")
         val mime = when (file.extension.lowercase()) {
             "jpg", "jpeg" -> "image/jpeg"
@@ -304,11 +318,16 @@ object ApiClient {
             .addFormDataPart("photo", file.name, file.asRequestBody(mime.toMediaType()))
             .build()
         val request = Request.Builder().url("$BASE_URL/api/profile/photo")
-            .header("Accept", "application/json").post(body).build()
-        client.newCall(request).execute().use { response ->
+            .header("Accept", "application/json")
+            .header("Origin", BASE_URL)
+            .header("Referer", "$BASE_URL/")
+            .post(body).build()
+        photoUploadClient.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             val parsed = parseResponse(response, raw, "Photo upload failed")
-            if (response.isSuccessful) cachePreferences().edit().clear().apply()
+            if (response.isSuccessful && parsed.optBoolean("success")) {
+                cachePreferences().edit().clear().apply()
+            }
             parsed
         }
     }
