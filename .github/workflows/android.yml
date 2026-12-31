@@ -24,36 +24,56 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Locate Android SDK
+        shell: bash
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
+            -type f -name sdkmanager | head -n 1)
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found"
+            exit 1
+          fi
+
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+
+      - name: Accept SDK Licenses
+        run: yes | "$SDKMANAGER" --licenses || true
 
       - name: Install Android SDK
         run: |
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          "$SDKMANAGER" \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
 
       - name: Setup Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Restore stable debug signing key
+      - name: Restore Stable Debug Signing Key
         shell: bash
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
             mkdir -p "$HOME/.android"
-            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$HOME/.android/debug.keystore"
+            printf '%s' "$KEYSTORE_B64" |
+              base64 --decode > "$HOME/.android/debug.keystore"
             chmod 600 "$HOME/.android/debug.keystore"
             echo "Stable signing key restored."
           else
-            echo "Using Gradle debug signing key."
+            echo "No stable key secret found. Gradle will use its default debug key."
           fi
 
       - name: Build Debug APK
         run: gradle --no-daemon assembleDebug
 
-      - name: Export APK signing fingerprint and Digital Asset Links
+      - name: Export APK Signing Fingerprint and Digital Asset Links
         shell: bash
         run: |
           set -euo pipefail
@@ -65,27 +85,32 @@ jobs:
             exit 1
           fi
 
-          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" \
+            -type f -name apksigner | sort -V | tail -n 1)
 
           if [ -z "$APKSIGNER" ]; then
             echo "ERROR: apksigner not found."
             exit 1
           fi
 
-          RAW_SHA256="$("$APKSIGNER" verify --print-certs "$APK" | awk -F': ' '/certificate SHA-256 digest:/{print $2; exit}')"
+          RAW_SHA256=$("$APKSIGNER" verify --print-certs "$APK" |
+            awk -F': ' '/certificate SHA-256 digest:/{print $2; exit}')
 
           if [ -z "$RAW_SHA256" ]; then
             echo "ERROR: Cannot read APK SHA-256 fingerprint."
             exit 1
           fi
 
-          SHA256="$(printf '%s' "$RAW_SHA256" | tr -d ':' | tr '[:lower:]' '[:upper:]' | sed 's/../&:/g; s/:$//')"
+          SHA256=$(printf '%s' "$RAW_SHA256" |
+            tr -d ':' | tr '[:lower:]' '[:upper:]' |
+            sed 's/../&:/g; s/:$//')
 
           echo "APK SHA-256: $SHA256"
 
           mkdir -p passkey-setup
 
-          printf '%s\n' "$SHA256" > passkey-setup/apk-signing-sha256.txt
+          printf '%s\n' "$SHA256" \
+            > passkey-setup/apk-signing-sha256.txt
 
           python3 - "$SHA256" <<'PY'
           import json
@@ -118,7 +143,7 @@ jobs:
       - name: Rename APK for Download
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk \
-          "app/build/outputs/apk/debug/Eren's Shop Apk.apk"
+            "app/build/outputs/apk/debug/Eren's Shop Apk.apk"
 
       - name: Upload APK and Passkey Setup Files
         uses: actions/upload-artifact@v4
